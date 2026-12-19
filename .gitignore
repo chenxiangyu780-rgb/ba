@@ -1,0 +1,22 @@
+# Local compiler, dependencies, browser responses and downloaded media
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+work/compiler/
+*.html
+*.json
+*.mp4
+*.mov
+*.zip
+*.log
+*.har
+*.cookie
+*.cookies
+work/*.txt
+work/verify_local_v1/
+work/*-local.shortcut
+outputs/Douyin-Live*
+.DS_Store
+Thumbs.db
