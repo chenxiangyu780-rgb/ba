@@ -1,4 +1,12 @@
-from probe_live import *
+import requests, json, re, sys, pathlib, plistlib
+from urllib.parse import urlparse
+workflow=plistlib.loads(pathlib.Path('work/DouyinSave4_unsigned.shortcut').read_bytes())['WFWorkflowActions']
+def p(i):
+    return workflow[i]['WFWorkflowActionParameters']
+def match(i,s):
+    return re.findall(p(i)['WFMatchTextPattern'],s)
+head={i['WFKey']['Value']['string']:i['WFValue']['Value']['string'] for i in p(31)['WFHTTPHeaders']['Value']['WFDictionaryFieldValueItems']}
+
 from concurrent.futures import ThreadPoolExecutor
 def run(target):
     def fetch(url,refer):

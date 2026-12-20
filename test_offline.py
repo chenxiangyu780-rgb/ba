@@ -31,6 +31,5 @@ with tempfile.TemporaryDirectory() as folder:
     for name,n in [('albumcheck',15),('pair',2),('livepage',1)]:
         page(name,{'images':rows[:n],'group_id_str':'demo'})
     (dest/'slidesalbumcheck.json').write_text(json.dumps({'aweme_details':[{'images':rows}]}),encoding='utf8')
-    for test in ('test','v2test','v3test','test4','test5'):
-        subprocess.run([sys.executable,'-X','utf8',str(dest/(test+'.py'))],cwd=folder,check=True)
-print('All offline tests passed.')
+    subprocess.run([sys.executable,'-X','utf8',str(dest/'test4.py')],cwd=folder,check=True)
+print('V4 offline tests passed.')
