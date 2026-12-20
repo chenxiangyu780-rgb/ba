@@ -1,0 +1,60 @@
+#define name DouyinLive5
+#define glyph downloadArrow
+#define color teal
+#define inputs webpage
+#define from sharesheet
+#include 'actions/sharing'
+#include 'actions/text'
+#include 'actions/web'
+#include 'actions/photos'
+#include 'actions/crypto'
+
+action 'runjavascriptonwebpage' readVideo(variable page: 'WFInput', text script: 'WFJavaScript'): text
+
+comment('仅保存抖音网页中正在显示的视频。复制图文链接后运行，或在 Safari 桌面网站上播放实况并通过分享菜单运行。请仅保存获授权内容。')
+if ShortcutInput {
+    const stream = readVideo(ShortcutInput, '(()=>{let out="";try{if(!/(^|[.])(ies)?douyin[.]com$/i.test(location.hostname))return;let best=0;for(const v of document.querySelectorAll("video")){const r=v.getBoundingClientRect(),w=Math.min(innerWidth,r.right)-Math.max(0,r.left),h=Math.min(innerHeight,r.bottom)-Math.max(0,r.top);if(w<48||h<48||!v.videoWidth||!v.videoHeight||w*h<=best||getComputedStyle(v).visibility==="hidden")continue;best=w*h;out="";for(const src of [v.currentSrc,v.src,...Array.from(v.querySelectorAll("source"),s=>s.src)]){if(!src)continue;const u=new URL(src,location.href);if(!/(^|[.])(douyinvod|douyin|iesdouyin|douyincdn|amemv|snssdk)[.]com$/i.test(u.hostname)||u.protocol!=="https:"||/ies-music|[.]mp3|mime_type=audio/i.test(src))continue;const id=u.searchParams.get("video_id");if(id&&/^[a-z0-9_-]{12,96}$/i.test(id)){out="https://www.iesdouyin.com/aweme/v1/play/?video_id="+id+"&ratio=default&line=0";break}if(!out&&!src.includes("playwm"))out=u.href}}}finally{completion(out||"NO_VIDEO")}})()')
+    const valid = matchText('(?i)^https://[a-z0-9.-]+[.](?:douyinvod|douyin|iesdouyin|douyincdn|amemv|snssdk)[.]com/[^\s"]+$', stream)
+    if !valid {
+        alert("当前页面没有可读的视频。请在 Safari 请求桌面网站，等实况画面动起来，再点分享并运行本指令。没有保存静态照片。", "没找到视频")
+        stop()
+    }
+    const movie = downloadURL(stream)
+    if !movie {
+        alert("请刷新网页并播放实况后重试。", "没有下载到视频")
+        stop()
+    }
+    const data = base64Encode(movie)
+    const mp4 = matchText('^.....[GWm2]Z0eX', data)
+    if !mp4 {
+        alert("下载结果不是可识别的 MP4 文件。没有保存图片。", "文件检查失败")
+        stop()
+    }
+    const file = setName(movie, "DouyinLive.mp4", false)
+    savePhoto(file)
+    alert("请到「照片」的「最近存储」中查看。", "已保存视频")
+    stop()
+}
+const clip = getClipboard()
+const links = matchText('(?i)https?://(?:v[.]douyin[.]com/[a-z0-9_-]{3,80}/?|(?:(?:www|m)[.])?(?:ies)?douyin[.]com/(?:(?:share/)?(?:video|note|slides)/|[a-z0-9_/-]*[?]modal_id=)[0-9]{15,22})', clip)
+if !links {
+    alert("请在抖音的作品分享菜单中复制链接。", "未识别到作品链接")
+    stop()
+}
+const first = getFirstItem(links)
+const link = replaceText('(?i)^http:', "https:", first, true, true)
+@sourceURL = "{link}"
+if @sourceURL contains "v.douyin.com/" {
+    const expanded = expandURL(link)
+    @sourceURL = "{expanded}"
+}
+const numbers = matchText('(?i)(?:(?<=/video/)|(?<=/note/)|(?<=/slides/)|(?<=modal_id=)|(?<=aweme_id=))[0-9]{15,22}', @sourceURL)
+if !numbers {
+    alert("请用 Safari 打开抖音图文的完整链接，再从分享菜单运行本指令。", "没有读到作品编号")
+    stop()
+}
+const numberID = getFirstItem(numbers)
+const address = "https://www.douyin.com/note/{numberID}"
+alert("将复制网页版地址并打开 Safari。请点页面菜单，选择「请求桌面网站」。看到实况播放后，点分享并选 DouyinLive5。若未打开，请在 Safari 粘贴地址。", "下一步在 Safari 里保存")
+setClipboard(address, true)
+openURL("x-safari-https://www.douyin.com/note/{numberID}")

@@ -1,0 +1,179 @@
+#define name DouyinSave4
+#define glyph downloadArrow
+#define color teal
+#include 'actions/sharing'
+#include 'actions/text'
+#include 'actions/web'
+#include 'actions/photos'
+#include 'actions/images'
+#include 'actions/media'
+
+action 'downloadurl' mobileGET(text linkURL: 'WFURL', dictionary! heads: 'WFHTTPHeaders'): variable {
+    "WFHTTPMethod": "GET",
+    "ShowHeaders": true
+}
+
+action 'gethtmlfromrichtext' pageHTML(variable source: 'WFInput'): text
+
+comment('复制抖音图文或视频链接后运行。请只保存自己的作品或已获授权的内容。')
+const clip = getClipboard()
+const links = matchText('(?i)https?://(?:v[.]douyin[.]com/[a-z0-9_-]{3,80}/?|(?:(?:www|m)[.])?(?:ies)?douyin[.]com/(?:(?:share/)?(?:video|note|slides)/|[a-z0-9_/-]*[?]modal_id=)[0-9]{15,22})', clip)
+if !links {
+    alert("请在抖音的作品分享菜单中复制链接。", "未识别到作品链接")
+    stop()
+}
+const first = getFirstItem(links)
+const link = replaceText('(?i)^http:', "https:", first, true, true)
+@sourceURL = "{link}"
+if @sourceURL contains "v.douyin.com/" {
+    const expanded = expandURL(link)
+    @sourceURL = "{expanded}"
+}
+const album = matchText('/(?:slides|note)/[0-9]+', @sourceURL)
+const numbers = matchText('(?i)(?:(?<=/video/)|(?<=/note/)|(?<=/slides/)|(?<=modal_id=)|(?<=aweme_id=))[0-9]{15,22}', @sourceURL)
+@pageURL = "{link}"
+if numbers {
+    const numberID = getFirstItem(numbers)
+    @pageURL = "https://www.iesdouyin.com/share/video/{numberID}/"
+}
+const page = mobileGET(@pageURL, {
+    "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Mobile/15E148 Safari/604.1",
+    "Accept": "text/html,application/xhtml+xml,*/*"
+})
+const html = pageHTML(page)
+@body = "{html}"
+const probe = matchText('"images"\s*:\s*\[|video_id=|"play_addr"\s*:\s*[{]', @body)
+if !probe {
+    const raw = setName(page, "page.txt", true)
+    const plain = getText(raw)
+    @body = "{plain}"
+}
+const rows = matchText('(?s)"images"\s*:\s*\[\s*[{].*?[}]\s*\](?=\s*,\s*"group_id_str")', @body)
+@isGallery = 0
+if album {
+    @isGallery = 1
+}
+if rows {
+    @isGallery = 1
+}
+if @isGallery == 1 {
+    @pics = []
+    if rows {
+        const arr = getFirstItem(rows)
+        const wrapped = replaceText('(?s)^(.+)$', '{$1}', arr, true, true)
+        const doc = getDictionary(wrapped)
+        @pics = getValue(doc, "images")
+    }
+    @motions = @pics
+    if numbers {
+        const post = getFirstItem(numbers)
+        @extra = ""
+        const webIDs = matchText('(?<="webId":")[0-9]{15,22}', @body)
+        if webIDs {
+            const web = getFirstItem(webIDs)
+            @extra = "&web_id={web}&device_id={web}"
+        }
+        const response = mobileGET("https://www.iesdouyin.com/web/api/v2/aweme/slidesinfo/?reflow_source=reflow_page&aweme_ids=%5B{post}%5D&request_source=200{@extra}", {
+            "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Mobile/15E148 Safari/604.1",
+            "Referer": "https://www.iesdouyin.com/share/slides/{post}/",
+            "Accept": "application/json, text/plain, */*"
+        })
+        if response {
+            const feed = getDictionary(response)
+            const details = getValue(feed, "aweme_details")
+            if details {
+                const entry = getFirstItem(details)
+                const record = getDictionary(entry)
+                const slides = getValue(record, "images")
+                if slides {
+                    @motions = slides
+                    if !rows {
+                        @pics = slides
+                    }
+                }
+            }
+        }
+    }
+    @saved = 0
+    @clips = 0
+    for picture in @pics {
+        const item = getDictionary(picture)
+        const urls = getValue(item, "url_list")
+        const addr = getFirstItem(urls)
+        const safe = matchText('(?i)^https://[a-z0-9.-]+[.](?:douyinpic[.]com|byteimg[.]com|douyincdn[.]com|pstatp[.]com|douyin[.]com)/(?![^?]*-water)[^\s"]+$', addr)
+        if safe {
+            const photo = downloadURL(addr)
+            if photo {
+                const jpeg = convertToJPEG(photo, 1, false)
+                savePhoto(jpeg)
+                @saved += 1
+            }
+        }
+    }
+    for slide in @motions {
+        const frame = getDictionary(slide)
+        const live = getValue(frame, "video")
+        if live {
+            const video = getDictionary(live)
+            const play = getValue(video, "play_addr")
+            if play {
+                const stream = getDictionary(play)
+                const uid = getValue(stream, "uri")
+                const valid = matchText('^[a-zA-Z0-9_-]{12,96}$', uid)
+                @target = ""
+                if valid {
+                    @target = "https://www.iesdouyin.com/aweme/v1/play/?video_id={uid}&ratio=1080p&line=0"
+                }
+                const sources = getValue(stream, "url_list")
+                if sources {
+                    const direct = getFirstItem(sources)
+                    const ok = matchText('(?i)^https://[a-z0-9.-]+[.](?:douyinvod|douyin|iesdouyin|douyincdn|bytecdn|bytedance|snssdk|amemv|douyinpic|byteimg)[.]com/(?![^\s"]*(?:playwm|[.](?:mp3|m4a|aac)|ies-music|mime_type=audio))[^\s"]+$', direct)
+                    if ok {
+                        @target = "{direct}"
+                    }
+                }
+                if @target {
+                    const motion = downloadURL(@target)
+                    if motion {
+                        const mp4 = setName(motion, "Live-{@clips}.mp4", false)
+                        savePhoto(mp4)
+                        @clips += 1
+                    }
+                }
+            }
+        }
+    }
+    if @clips == 0 {
+        menu "已保存 {@saved} 张图片。未获取到实况视频。如果相册中已有原始实况照片，可选择转成视频。" {
+            item "完成":
+                stop()
+            item "从相册选择实况照片转视频":
+                const local = selectPhotos(true)
+                for asset in local {
+                    const result = encodeVideo(asset, "1920×1080")
+                    savePhoto(result)
+                }
+        }
+        stop()
+    }
+    showNotification("已保存 {@clips} 段实况视频和 {@saved} 张图片。", "抖音保存 V4", false)
+    stop()
+}
+const matches = matchText('(?:video_id=|"play_addr"\s*:\s*[{][^{}]{0,2048}?"uri"\s*:\s*")([A-Za-z0-9_-]{12,96})', @body)
+if !matches {
+    if @body contains "_ROUTER_DATA" {
+        alert("分享页中没有可用的播放编号。请在 Safari 中确认该链接能否直接播放。", "页面缺少视频数据")
+        stop()
+    }
+    alert("没有读到手机版分享页的作品数据。请复制 Safari 打开后的完整作品链接再试。", "未读到作品数据")
+    stop()
+}
+const ids = getMatchGroup(matches, 1)
+const vid = getFirstItem(ids)
+const movie = downloadURL("https://www.iesdouyin.com/aweme/v1/play/?video_id={vid}&ratio=720p&line=0")
+if !movie {
+    alert("已识别到视频，但下载没有返回内容。", "视频下载失败")
+    stop()
+}
+savePhoto(movie)
+showNotification("视频已存入「照片」。", "抖音视频保存", false)
